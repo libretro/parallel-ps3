@@ -134,6 +134,31 @@ int hle_sns_handle_remove(uint32_t handle);
 /* Whether the player is signed in to the PlayStation Network */
 int hle_np_online(void);
 
+/* The network, as the emulator has it. Whether cellNetCtl is started is in a
+ * save state with the rest of it, so the emulator keeps that: what it was,
+ * and what it is from now on. */
+int hle_netctl_started(void);
+void hle_netctl_start(int on);
+/* One of CELL_NET_CTL_STATE_*: 0 not connected, 3 has an address */
+int32_t hle_net_state(void);
+/* One of SCE_NP_SIGNALING_NETINFO_UPNP_STATUS_* */
+int32_t hle_net_upnp(void);
+/* The adapter's address, 6 bytes */
+void hle_net_ether(uint8_t *out);
+/* A text, at most size - 1 of it */
+enum hle_net_text_of { HLE_NET_HOSTNAME, HLE_NET_ADDRESS, HLE_NET_DNS };
+void hle_net_text(enum hle_net_text_of which, char *out, size_t size);
+/* The dialog that connects: the game is told that it opened and closed
+ * (CELL_SYSUTIL_NET_CTL_NETSTART_LOADED, _FINISHED) once it has run for half
+ * a second of its own frames */
+void hle_net_start_dialog(void);
+
+/* The game's address 0, for a callback, which has no caller to have it of */
+uint8_t *hle_guest_memory(void);
+
+/* An event for the game's system callbacks (cellSysutilRegisterCallback) */
+void hle_sysutil_event(uint64_t status, uint64_t param);
+
 /* Files by the paths a game knows them by. A copy makes the directories it
  * goes into and never writes over a file; what goes wrong is logged. */
 int hle_file_exists(const char *path);

@@ -2118,6 +2118,11 @@ extern "C" void hle_stack_pop(u32 addr, u32 taken)
 	ppu_thread::stack_pop_verbose(addr, taken);
 }
 
+extern "C" u8* hle_guest_memory(void)
+{
+	return vm::g_base_addr;
+}
+
 extern "C" int hle_thread_stopped(ppu_thread* thread)
 {
 	if (thread->test_stopped())

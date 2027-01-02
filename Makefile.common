@@ -269,7 +269,7 @@ SOURCES_RPCS3 := \
 	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellMusicExport.c \
 	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellMusicSelectionContext.cpp \
 	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellNetAoi.c \
-	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellNetCtl.cpp \
+	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellNetCtl.c \
 	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellOskDialog.cpp \
 	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellOvis.c \
 	$(CORE_DIR)/rpcs3/Emu/Cell/Modules/cellPad.cpp \

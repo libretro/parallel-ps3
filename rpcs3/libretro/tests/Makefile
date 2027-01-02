@@ -1127,7 +1127,7 @@ HLE_MODULE_SRC := ../../Emu/Cell/hle_module.c
 test_hle_module: test_hle_module.c test_common.h $(HLE_MODULE_SRC) ../../Emu/Cell/hle_module.h
 	$(CC) $(CFLAGS) $(TEST_STD) $(SANITIZE) -o $@ test_hle_module.c $(HLE_MODULE_SRC) $(LDFLAGS) $(LDLIBS)
 
-HLE_LIBRARIES_SRC := ../../Emu/Cell/hle_finish.c $(addprefix ../../Emu/Cell/Modules/,cellAtrac.c cellAtracMulti.c cellAuthDialog.c cellDaisy.c cellFontFT.c cellGameExec.c cellMusicExport.c cellPhotoDecode.c cellPhotoExport.c cellSysutilAvcExt.c cellVideoExport.c hle_export.c cellPngEnc.c cellPrint.c cellResc.c cellRudp.c cellSailRec.c cellSubDisplay.c cellSysutilAvc.c cellVpost.c cellWebBrowser.c hle_handles.c sceNpSns.c sys_heap.c cellScreenshot.c sys_libc.c sys_rsxaudio_.c sys_spinlock.c cellFiber.c cellSync2.c sys_net_.c cellSsl.c cellSail.c \
+HLE_LIBRARIES_SRC := ../../Emu/Cell/hle_finish.c $(addprefix ../../Emu/Cell/Modules/,cellAtrac.c cellAtracMulti.c cellAuthDialog.c cellDaisy.c cellFontFT.c cellGameExec.c cellMusicExport.c cellPhotoDecode.c cellPhotoExport.c cellSysutilAvcExt.c cellVideoExport.c hle_export.c cellPngEnc.c cellPrint.c cellResc.c cellRudp.c cellSailRec.c cellSubDisplay.c cellSysutilAvc.c cellVpost.c cellWebBrowser.c hle_handles.c sceNpSns.c sys_heap.c cellScreenshot.c sys_libc.c sys_rsxaudio_.c sys_spinlock.c cellFiber.c cellSync2.c sys_net_.c cellSsl.c cellSail.c cellNetCtl.c \
 	cellStorage.c cellSysconf.c cellSysutilMisc.c cellKey2char.c cellSysutilNpEula.c cellUsbd.c cellVideoUpload.c sceNpUtil.c sys_crashdump.c)
 test_hle_libraries: test_hle_libraries.c test_common.h $(HLE_LIBRARIES_SRC) ../../Emu/Cell/hle_module.h ../../Emu/Cell/Modules/hle_export.h
 	$(CC) $(CFLAGS) $(TEST_STD) $(SANITIZE) -o $@ test_hle_libraries.c $(HLE_LIBRARIES_SRC) $(LDFLAGS) $(LDLIBS)
@@ -1722,7 +1722,7 @@ check: all
 	@# The PPU JIT's stubs by function address are an add-only map (lf_u64_map): no lock
 	@if grep -nE "shared_mutex|reader_lock|lock_guard" ../../Emu/Cell/PPUThread.cpp; then echo "PPU: a lock is back"; exit 1; else echo "PPU: no lock"; fi
 	@# The NetStart dialog's delay is the game's frames (libretro_wait_frames), not the host's clock
-	@if grep -nE "wait_for\(|sleep_for" ../../Emu/Cell/Modules/cellNetCtl.cpp; then echo "cellNetCtl: a sleep on the host's clock is back"; exit 1; else echo "cellNetCtl: paced by frames"; fi
+	@if grep -nE "wait_for\(|sleep_for" ../../Emu/Cell/Modules/cellNetCtl.c ../../Emu/Cell/Modules/cellSysutil.cpp; then echo "cellNetCtl: a sleep on the host's clock is back"; exit 1; else echo "cellNetCtl: paced by frames"; fi
 	@# The progress dialog, the pause message and closing the home menu after a load go by the game's frames, not the host's clock
 	@if grep -nE "thread_ctrl::wait_for\(|thread_ctrl::wait_until\(|sleep_for" ../../Emu/system_progress.cpp || grep -nE "sleep_for\(2s\)|wait_for\(33.000\)" ../../Emu/System.cpp; then echo "progress / pause / home menu: a sleep on the host's clock is back"; exit 1; else echo "progress / pause / home menu: paced by frames"; fi
 	@# RSX paused draws its overlays a frame at a time, no 16 ms clock
@@ -1975,8 +1975,8 @@ check: all
 	@if grep -n "atomic_t<" ../../Emu/Cell/Modules/cellVoice.h ../../Emu/Cell/Modules/cellVoice.cpp; then echo "atomic_t is back in cellVoice"; exit 1; else echo "cellVoice's flag is the HLE thread's"; fi
 	@# cellCrossController's status is a retro_atomic word (set at Initialize and by the connection thread as it ends), not atomic_t
 	@if grep -n "atomic_t<" ../../Emu/Cell/Modules/cellCrossController.cpp; then echo "atomic_t is back in cellCrossController"; exit 1; else echo "cellCrossController is on retro_atomic"; fi
-	@# cellNetCtlGetInfo's logged-once codes are bits in retro_atomic words (fetch-or), not 256 atomic_t bools
-	@if grep -n "atomic_t<" ../../Emu/Cell/Modules/cellNetCtl.cpp; then echo "atomic_t is back in cellNetCtl"; exit 1; else echo "cellNetCtl is on retro_atomic"; fi
+	@# cellNetCtlGetInfo's logged-once codes are bits in a retro_atomic word (fetch-or), not 256 atomic_t bools
+	@if grep -n "atomic_t<" ../../Emu/Cell/Modules/cellNetCtl.c || ! grep -q "retro_atomic_fetch_or_int(&s_net_info_logged" ../../Emu/Cell/Modules/cellNetCtl.c; then echo "atomic_t is back in cellNetCtl"; exit 1; else echo "cellNetCtl is on retro_atomic"; fi
 	@# cellMic's initialized flag is the microphone thread's plain bool: every call that reads or writes it runs there (mic_call), so no atomic_t
 	@if grep -n "atomic_t<" ../../Emu/Cell/Modules/cellMic.h ../../Emu/Cell/Modules/cellMic.cpp; then echo "atomic_t is back in cellMic"; exit 1; else echo "cellMic's flag is the microphone thread's"; fi
 	@# cellJpgDec's decoder pool slots are retro_atomic pointers (taken by exchange, filled by compare-and-swap), not atomic_t

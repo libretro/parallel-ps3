@@ -313,7 +313,7 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellMusicSelectionContext.cpp
     Cell/Modules/cellMusicExport.c
     Cell/Modules/cellNetAoi.c
-    Cell/Modules/cellNetCtl.cpp
+    Cell/Modules/cellNetCtl.c
     Cell/Modules/cellOskDialog.cpp
     Cell/Modules/cellOvis.c
     Cell/Modules/cellPad.cpp

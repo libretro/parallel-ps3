@@ -224,6 +224,7 @@ HLE_LIBRARY(cellFiber, cellFiber);
 HLE_LIBRARY(cellSync2, cellSync2);
 HLE_LIBRARY(cellSsl, cellSsl);
 HLE_LIBRARY(cellSail, cellSail);
+HLE_LIBRARY(cellNetCtl, cellNetCtl);
 
 // sys_net's calls are logged as libnet's
 LOG_CHANNEL(libnet);

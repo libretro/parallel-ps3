@@ -27,6 +27,7 @@ extern const struct hle_module_info hle_cellPngEnc;
 extern const struct hle_module_info hle_cellPrintUtility;
 extern const struct hle_module_info hle_cellResc;
 extern const struct hle_module_info hle_cellRudp;
+extern const struct hle_module_info hle_cellNetCtl;
 extern const struct hle_module_info hle_cellSail;
 extern const struct hle_module_info hle_cellSailRec;
 extern const struct hle_module_info hle_cellScreenShotUtility;
@@ -163,6 +164,60 @@ int hle_sns_handle_remove(uint32_t handle)
 int hle_np_online(void)
 {
    return s_online;
+}
+
+/* The network */
+static int s_netctl_on, s_net_state, s_net_upnp, s_net_dialogs;
+static uint64_t s_event[2];
+static int s_events;
+
+int hle_netctl_started(void)
+{
+   return s_netctl_on;
+}
+
+void hle_netctl_start(int on)
+{
+   s_netctl_on = on;
+}
+
+int32_t hle_net_state(void)
+{
+   return s_net_state;
+}
+
+int32_t hle_net_upnp(void)
+{
+   return s_net_upnp;
+}
+
+void hle_net_ether(uint8_t *out)
+{
+   memcpy(out, "\x02\x04\x06\x08\x0a\x0c", 6);
+}
+
+void hle_net_text(enum hle_net_text_of which, char *out, size_t size)
+{
+   static const char *const texts[] = { "a-console-of-mine", "192.168.1.77", "8.8.8.8" };
+   TEST_CHECK(strlen(texts[which]) < size);
+   strcpy(out, texts[which]);
+}
+
+void hle_net_start_dialog(void)
+{
+   s_net_dialogs++;
+}
+
+void hle_sysutil_event(uint64_t status, uint64_t param)
+{
+   s_event[0] = status;
+   s_event[1] = param;
+   s_events++;
+}
+
+uint8_t *hle_guest_memory(void)
+{
+   return s_memory;
 }
 
 static struct avc_state s_avc;
@@ -1197,6 +1252,104 @@ static void sail(void)
    s_alloc_bump = 0;
 }
 
+static void net_ctl(void)
+{
+   const struct hle_module_info *l = &hle_cellNetCtl;
+   const uint64_t off = HLE_RESULT(0x80130101u), addr = HLE_RESULT(0x80130107u), size = HLE_RESULT(0x8013010bu);
+   static const char *const needs[] = { "cellNetCtlGetState", "cellNetCtlAddHandler", "cellNetCtlDelHandler", "cellNetCtlGetInfo",
+      "cellNetCtlNetStartDialogLoadAsync", "cellNetCtlNetStartDialogAbortAsync", "cellNetCtlNetStartDialogUnloadAsync", "cellNetCtlGetNatInfo" };
+   unsigned i;
+
+   TEST_CHECK(l->hle_count == 27 && l->hle_reset);
+   memset(s_memory, 0, sizeof(s_memory));
+   l->hle_reset();
+   s_netctl_on = 0; s_net_state = 0; s_net_upnp = 2;
+   for (i = 0; i < sizeof(needs) / sizeof(needs[0]); i++)
+      TEST_CHECK(call(l, needs[i], 0x100, 0x100, 0x100, 0, 0) == off);
+   TEST_CHECK(call(l, "cellNetCtlInit", 0, 0, 0, 0, 0) == 0 && s_netctl_on && call(l, "cellNetCtlInit", 0, 0, 0, 0, 0) == HLE_RESULT(0x80130102u));
+   TEST_CHECK(call(l, "cellNetCtlGetState", 0, 0, 0, 0, 0) == addr);
+   s_net_state = 3;
+   TEST_CHECK(call(l, "cellNetCtlGetState", 0x100, 0, 0, 0, 0) == 0 && get32(0x100) == 3);
+   TEST_CHECK(call(l, "cellNetCtlAddHandler", 0x700, 1, 0, 0, 0) == addr && call(l, "cellNetCtlAddHandler", 0x700, 1, 0x100, 0, 0) == 0);
+   TEST_CHECK(call(l, "cellNetCtlDelHandler", 4, 0, 0, 0, 0) == HLE_RESULT(0x80130105u) && call(l, "cellNetCtlDelHandler", 3, 0, 0, 0, 0) == 0);
+   TEST_CHECK(call(l, "cellNetCtlDelHandler", 0xffffffffu, 0, 0, 0, 0) == 0);
+
+   /* what is known of the network: the ones asked for all the time are in the log once */
+   s_warnings_logged = 0; s_errors_logged = 0;
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 3, 0, 0, 0, 0) == addr && s_warnings_logged == 1);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 3, 0x200, 0, 0, 0) == 0 && get32(0x200) == 1500 && s_warnings_logged == 2);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 3, 0x200, 0, 0, 0) == 0 && s_warnings_logged == 2);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 4, 0x200, 0, 0, 0) == 0 && get32(0x200) == 1 && call(l, "cellNetCtlGetInfo", 4, 0x200, 0, 0, 0) == 0 && s_warnings_logged == 4);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 2, 0x200, 0, 0, 0) == 0 && !memcmp(s_memory + 0x200, "\x02\x04\x06\x08\x0a\x0c\0", 7));
+   memset(s_memory + 0x200, 0x55, 0x120);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 14, 0x200, 0, 0, 0) == 0 && !strcmp((char*)s_memory + 0x200, "a-console-of-mine") && !s_memory[0x2ff] && s_memory[0x300] == 0x55);
+   memset(s_memory + 0x200, 0x55, 0x20);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 16, 0x200, 0, 0, 0) == 0 && !strcmp((char*)s_memory + 0x200, "192.168.1.77") && !s_memory[0x20f] && s_memory[0x210] == 0x55);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 17, 0x200, 0, 0, 0) == 0 && !strcmp((char*)s_memory + 0x200, "255.255.255.0") && s_memory[0x210] == 0x55);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 18, 0x200, 0, 0, 0) == 0 && !strcmp((char*)s_memory + 0x200, "192.168.1.1"));
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 19, 0x200, 0, 0, 0) == 0 && !strcmp((char*)s_memory + 0x200, "8.8.8.8"));
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 20, 0x200, 0, 0, 0) == 0 && !strcmp((char*)s_memory + 0x200, "8.8.8.8"));
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 11, 0x200, 0, 0, 0) == 0 && s_memory[0x200] == 100 && call(l, "cellNetCtlGetInfo", 12, 0x200, 0, 0, 0) == 0 && s_memory[0x200] == 1);
+   put32(0x200, 9);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 24, 0x200, 0, 0, 0) == 0 && get32(0x200) == 0);
+   s_net_upnp = 1;
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 24, 0x200, 0, 0, 0) == 0 && get32(0x200) == 1);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 1, 0x200, 0, 0, 0) == 0 && get32(0x200) == 0 && call(l, "cellNetCtlGetInfo", 5, 0x200, 0, 0, 0) == 0 && get32(0x200) == 4);
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 13, 0x200, 0, 0, 0) == 0 && get32(0x200) == 1 && call(l, "cellNetCtlGetInfo", 21, 0x200, 0, 0, 0) == 0 && get32(0x200) == 0);
+   TEST_CHECK(!s_errors_logged && call(l, "cellNetCtlGetInfo", 7, 0x200, 0, 0, 0) == 0 && call(l, "cellNetCtlGetInfo", 0x12345, 0x200, 0, 0, 0) == 0 && s_errors_logged == 2);
+   s_net_state = 0;
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 3, 0x200, 0, 0, 0) == HLE_RESULT(0x80130108u) && call(l, "cellNetCtlGetInfo", 2, 0x200, 0, 0, 0) == 0);
+   /* a new game's log begins again */
+   s_warnings_logged = 0;
+   l->hle_reset();
+   TEST_CHECK(call(l, "cellNetCtlGetInfo", 2, 0x200, 0, 0, 0) == 0 && call(l, "cellNetCtlGetInfo", 2, 0x200, 0, 0, 0) == 0 && s_warnings_logged == 1);
+
+   /* the dialog */
+   put32(0x300, 12); put32(0x304, 1);
+   s_net_dialogs = 0;
+   TEST_CHECK(call(l, "cellNetCtlNetStartDialogLoadAsync", 0, 0, 0, 0, 0) == addr && call(l, "cellNetCtlNetStartDialogLoadAsync", 0x300, 0, 0, 0, 0) == 0 && s_net_dialogs == 1);
+   put32(0x304, 2);
+   TEST_CHECK(call(l, "cellNetCtlNetStartDialogLoadAsync", 0x300, 0, 0, 0, 0) == HLE_RESULT(0x8013010au));
+   put32(0x304, 0); put32(0x300, 16);
+   TEST_CHECK(call(l, "cellNetCtlNetStartDialogLoadAsync", 0x300, 0, 0, 0, 0) == size && s_net_dialogs == 1);
+   TEST_CHECK(call(l, "cellNetCtlNetStartDialogAbortAsync", 0, 0, 0, 0, 0) == 0);
+   s_events = 0;
+   TEST_CHECK(call(l, "cellNetCtlNetStartDialogUnloadAsync", 0, 0, 0, 0, 0) == addr && call(l, "cellNetCtlNetStartDialogUnloadAsync", 0x300, 0, 0, 0, 0) == size && !s_events);
+   put32(0x300, 8);
+   TEST_CHECK(call(l, "cellNetCtlNetStartDialogUnloadAsync", 0x300, 0, 0, 0, 0) == 0 && get32(0x304) == 0x80130190u && s_events == 1 && s_event[0] == 0x803 && !s_event[1]);
+   s_net_state = 3;
+   TEST_CHECK(call(l, "cellNetCtlNetStartDialogUnloadAsync", 0x300, 0, 0, 0, 0) == 0 && get32(0x304) == 0 && s_events == 2);
+
+   put32(0x320, 12);
+   TEST_CHECK(call(l, "cellNetCtlGetNatInfo", 0, 0, 0, 0, 0) == addr && call(l, "cellNetCtlGetNatInfo", 0x320, 0, 0, 0, 0) == size);
+   put32(0x320, 20);
+   TEST_CHECK(call(l, "cellNetCtlGetNatInfo", 0x320, 0, 0, 0, 0) == 0 && get32(0x324) == 1 && get32(0x328) == 2 && get32(0x32c) == 2 && get32(0x330) == 0);
+   call(l, "cellNetCtlTerm", 0, 0, 0, 0, 0);
+   TEST_CHECK(!s_netctl_on && call(l, "cellNetCtlGetState", 0x100, 0, 0, 0, 0) == off);
+
+   /* cellGameUpdate: the game is told later that there is nothing newer, or that the check is over */
+   TEST_CHECK(call(l, "cellGameUpdateInit", 0, 0, 0, 0, 0) == 0 && call(l, "cellGameUpdateCheckAbort", 0, 0, 0, 0, 0) == 0);
+   TEST_CHECK(call(l, "cellGameUpdateCheckStartAsync", 0x10, 0x600, 9, 0, 0) == 0);
+   run_callback();
+   TEST_CHECK(s_calls == 1 && s_called[0].func == 0x600 && s_called[0].count == 3 && !s_called[0].args[0] && !s_called[0].args[1] && s_called[0].args[2] == 9);
+   TEST_CHECK(call(l, "cellGameUpdateCheckStartWithoutDialogAsync", 0x601, 8, 0, 0, 0) == 0);
+   run_callback();
+   TEST_CHECK(s_calls == 1 && s_called[0].func == 0x601 && !s_called[0].args[0] && s_called[0].args[2] == 8);
+   TEST_CHECK(call(l, "cellGameUpdateCheckFinishAsync", 0x602, 7, 0, 0, 0) == 0);
+   run_callback();
+   TEST_CHECK(s_calls == 1 && s_called[0].func == 0x602 && s_called[0].args[0] == 5 && !s_called[0].args[1] && s_called[0].args[2] == 7);
+   memset(s_memory + 0xc00, 0, 16);
+   TEST_CHECK(call(l, "cellGameUpdateCheckStartAsyncEx", 0x10, 0x603, 6, 0, 0) == 0);
+   run_callback();
+   TEST_CHECK(s_calls == 1 && s_called[0].func == 0x603 && s_called[0].count == 2 && s_called[0].args[0] == 0xc00 && s_called[0].args[1] == 6 && get32(0xc00) == 0 && !s_pushed);
+   TEST_CHECK(call(l, "cellGameUpdateCheckStartWithoutDialogAsyncEx", 0x604, 5, 0, 0, 0) == 0);
+   run_callback();
+   TEST_CHECK(s_calls == 1 && s_called[0].func == 0x604 && s_called[0].args[1] == 5 && get32(0xc00) == 0);
+   TEST_CHECK(call(l, "cellGameUpdateCheckFinishAsyncEx", 0x605, 4, 0, 0, 0) == 0);
+   run_callback();
+   TEST_CHECK(s_calls == 1 && s_called[0].func == 0x605 && s_called[0].args[1] == 4 && get32(0xc00) == 5 && get32(0xc04) == 0 && !s_pushed);
+}
+
 static void keys(void)
 {
    const struct hle_module_info *k = &hle_cellKey2char;
@@ -1297,6 +1450,7 @@ int main(void)
    sockets();
    ssl();
    sail();
+   net_ctl();
 
    finished(&hle_cellSysconfOpen, "cellSysconfOpen", 1, 2);
    finished(&hle_cellStorage, "cellStorageDataImportMove", 4, 6);

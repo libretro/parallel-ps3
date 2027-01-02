@@ -9,6 +9,8 @@
 #include "Emu/Cell/hle_module.h"
 #include "Emu/Cell/Modules/cellSysutilAvc.h"
 #include "Emu/Cell/Modules/sceNp.h"
+#include "Emu/NP/np_helpers.h"
+#include "cellNetCtl.h"
 #include "Emu/NP/np_handler.h"
 #include "Emu/Cell/Modules/cellGame.h"
 
@@ -392,6 +394,71 @@ extern "C" int hle_sns_handle_remove(u32 handle)
 extern "C" int hle_np_online(void)
 {
 	return g_fxo->get<named_thread<np::np_handler>>().get_psn_status() != SCE_NP_MANAGER_STATUS_OFFLINE;
+}
+
+// The network, for cellNetCtl
+extern "C" int hle_netctl_started(void)
+{
+	return retro_atomic_load_acquire_int(&g_fxo->get<named_thread<np::np_handler>>().is_netctl_init) != 0;
+}
+
+extern "C" void hle_netctl_start(int on)
+{
+	retro_atomic_store_release_int(&g_fxo->get<named_thread<np::np_handler>>().is_netctl_init, on ? 1 : 0);
+}
+
+extern "C" s32 hle_net_state(void)
+{
+	return g_fxo->get<named_thread<np::np_handler>>().get_net_status();
+}
+
+extern "C" s32 hle_net_upnp(void)
+{
+	return g_fxo->get<named_thread<np::np_handler>>().get_upnp_status();
+}
+
+extern "C" void hle_net_ether(u8* out)
+{
+	std::memcpy(out, g_fxo->get<named_thread<np::np_handler>>().get_ether_addr().data(), 6);
+}
+
+extern "C" void hle_net_text(hle_net_text_of which, char* out, usz size)
+{
+	const auto& nph = g_fxo->get<named_thread<np::np_handler>>();
+	const std::string text = which == HLE_NET_HOSTNAME ? nph.get_hostname() : np::ip_to_string(which == HLE_NET_ADDRESS ? nph.get_local_ip_addr() : nph.get_dns_ip());
+	const usz length       = std::min<usz>(text.size(), size - 1);
+
+	std::memcpy(out, text.data(), length);
+	out[length] = 0;
+}
+
+struct netstart_hack
+{
+	static constexpr std::string_view thread_name = "NetStart Hack";
+
+	void operator()(int) const
+	{
+		// Half a second at 60 frames, by the game's frames, not the host's
+		// clock: what the game needs is to have run a while
+		if (!libretro_wait_frames(30))
+		{
+			return;
+		}
+
+		sysutil_send_system_cmd(CELL_SYSUTIL_NET_CTL_NETSTART_LOADED, 0);
+		sysutil_send_system_cmd(CELL_SYSUTIL_NET_CTL_NETSTART_FINISHED, 0);
+	}
+};
+
+extern "C" void hle_net_start_dialog(void)
+{
+	// This is a hack for Diva F 2nd that registers the sysutil callback after calling this function.
+	g_fxo->get<named_thread<netstart_hack>>()(0);
+}
+
+extern "C" void hle_sysutil_event(u64 status, u64 param)
+{
+	sysutil_send_system_cmd(status, param);
 }
 
 extern "C" int hle_file_exists(const char* path)

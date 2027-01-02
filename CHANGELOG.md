@@ -4,6 +4,8 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## Unreleased
 
+- `cellNetCtl` (with `cellGameUpdate`) is C89 now (`Modules/cellNetCtl.c`); what it asks of the emulator's network goes through `hle_module.h`. Not run on Windows or on real hardware.
+
 - `cellSail`, the movie player's library, is C89 now (`Modules/cellSail.c`). Its structures in the game's memory are laid out as before. Adding a second or third descriptor to a player no longer writes past the player's two places for them. Not run on Windows or on real hardware.
 
 - **cellSsl is C:** 73 of the console's libraries are now. Its certificate
